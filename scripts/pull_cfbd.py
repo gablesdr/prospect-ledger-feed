@@ -150,6 +150,13 @@ try:
         try: gamelog_week(SEASON, "regular", wk, force=(wk in redo))
         except OutOfBudget: raise
         except Exception as e: manifest["errors"][f"gamelog {SEASON} wk{wk}"] = str(e)[:200]
+    # v6 (Dec 29, 2026): bowls and the Playoff (CFBD files them all under postseason week 1). Re-pulled while games are fresh: 1 call a night.
+    post = [g for g in sched if g.get("completed") and g.get("seasonType") == "postseason"]
+    if post:
+        age = (NOW - datetime.datetime.strptime(max(g["startDate"] for g in post)[:10], "%Y-%m-%d")).days
+        try: gamelog_week(SEASON, "postseason", 1, force=age <= 4)
+        except OutOfBudget: raise
+        except Exception as e: manifest["errors"][f"gamelog {SEASON} postseason"] = str(e)[:200]
 
     # 2b. v4: recruiting classes back to 2008, once each (skill positions + athletes for past classes)
     SKILLPOS = {"PRO", "DUAL", "QB", "RB", "APB", "WR", "TE", "ATH"}
