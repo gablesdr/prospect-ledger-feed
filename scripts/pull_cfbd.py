@@ -193,6 +193,32 @@ try:
     manifest["advanced"] = {"start_year": ADV_START, "files_done": sum(1 for k, v in state.items() if v in ("done", "empty") and k.startswith(("ppa_", "usage_", "roster_", "returning_"))),
                             "files_total": 4 * (SEASON - ADV_START + 1)}
 
+    # 2d. v7 (Jan 2, 2027): enriched passing and rushing, 2025 on. Season files weekly for the current season, once for a finished one.
+    # Pass plays carry the targeted receiver, air yards and yards after catch: 1 call a week of games, each week once (the newest two again on Sun/Mon), 12 calls a night at most.
+    for y in range(SEASON, 2024, -1):
+        for kind in ("passing", "rushing"):
+            try: season_file(f"{kind}_players_{y}.json", lambda y=y, kind=kind: get(f"/{kind}/players/season", year=y, classification="fbs"), cached=not (y == SEASON and weekly))
+            except OutOfBudget: raise
+            except Exception as e: manifest["errors"][f"{kind}_players_{y}"] = str(e)[:200]
+    # Kept small: the site clones this folder every night. Empty fields and the play text are left out.
+    PLAY_KEYS = {"gameId", "playId", "offense", "defense", "period", "down", "distance", "passerId", "passer", "targetId", "target", "outcome", "airYards", "passDepth", "passDirection",
+                 "totalYards", "yardsAfterCatch", "startYardsToGoal", "isSpike", "isThrowaway", "parseStatus", "ppa", "success", "completionProbability", "cpoe"}
+    plays_spent = 0
+    for y in range(SEASON, 2024, -1):
+        sch = load(f"games_{y}.json", [])
+        slots = sorted({(g.get("seasonType", "regular"), g.get("week")) for g in sch if g.get("completed")})
+        newest = set(slots[-2:]) if y == SEASON and weekly else set()
+        for stype, wk in slots:
+            k = f"pp|{y}|{stype}|{wk}"
+            if plays_spent >= 12 or (state.get(k) in ("done", "empty") and (stype, wk) not in newest): continue
+            plays_spent += 1
+            try:
+                rows = get("/passing/plays", year=y, week=wk, seasonType=stype, classification="fbs")
+                if rows: save(f"passing_plays_{y}_{stype}_{wk}.json", [{k2: v for k2, v in r.items() if k2 in PLAY_KEYS and v is not None} for r in rows])
+                state[k] = "done" if rows else "empty"
+            except OutOfBudget: raise
+            except Exception as e: manifest["errors"][k] = str(e)[:200]
+
     # 3. backfill, newest season first, within the nightly allowance
     spent = 0
     for y in range(SEASON - 1, START_YEAR - 1, -1):
